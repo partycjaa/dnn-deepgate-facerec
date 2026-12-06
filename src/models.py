@@ -4,6 +4,7 @@ from typing import Literal
 
 import torch
 import torch.nn as nn
+import torchvision.models as models
 
 
 class FaceEmbeddingNet(nn.Module):
@@ -44,7 +45,41 @@ class FaceEmbeddingNet(nn.Module):
             pretrained: If True, initializes with ImageNet pre-trained weights.
             freeze_backbone: If True, freezes backbone layers and trains only the head.
         """
-        raise NotImplementedError
+        if embedding_dim <= 0:
+            raise ValueError(f"Embedding dimension must be positive, got {embedding_dim}")
+
+        super().__init__()
+        self.backbone_name = backbone
+        self.embedding_dim = embedding_dim
+
+        if backbone == "resnet18":
+            if pretrained:
+                weights = models.ResNet18_Weights.DEFAULT
+            else:
+                weights = None
+            model = models.resnet18(weights=weights)
+            in_features = model.fc.in_features
+            model.fc = nn.Identity()
+        elif backbone == "mobilenet_v3_small":
+            if pretrained:
+                weights = models.MobileNet_V3_Small_Weights.DEFAULT
+            else:
+                weights = None
+            model = models.mobilenet_v3_small(weights=weights)
+            in_features = model.classifier[-1].in_features
+            model.classifier[-1] = nn.Identity()
+        else:
+            raise ValueError(
+                f"Unsupported backbone: {backbone}, expected 'resnet18' or 'mobilenet_v3_small'"
+                )
+
+        if freeze_backbone:
+            for param in model.parameters():
+                param.requires_grad = False
+
+        self.backbone = model
+        self.projection_head = nn.Linear(in_features, embedding_dim)
+   
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Extracts and L2-normalizes face embeddings.
@@ -55,4 +90,7 @@ class FaceEmbeddingNet(nn.Module):
         Returns:
             L2-normalized embeddings of shape (B, embedding_dim).
         """
-        raise NotImplementedError
+        x = self.backbone(x)
+        x = self.projection_head(x)
+        x = nn.functional.normalize(x)
+        return x

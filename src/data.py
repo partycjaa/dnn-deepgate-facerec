@@ -6,6 +6,8 @@ from typing import Protocol
 import torchvision.transforms as transforms
 from torch.utils.data import Sampler
 
+import random
+
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -38,7 +40,14 @@ def get_train_transforms(
           aligns input pixel distributions with pretrained ``resnet18`` and
           ``mobilenet_v3_small`` backbones.
     """
-    raise NotImplementedError
+    pipeline = transforms.Compose([
+        transforms.Resize(image_size),
+        transforms.RandomHorizontalFlip(),
+        transforms.ColorJitter(brightness=0.1, contrast=0.1),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+    ])
+    return pipeline
 
 
 def get_eval_transforms(
@@ -56,7 +65,12 @@ def get_eval_transforms(
         - **Determinism:** Random augmentations are omitted so gallery templates and probe
           queries map to reproducible points on the embedding hypersphere.
     """
-    raise NotImplementedError
+    pipeline = transforms.Compose([
+        transforms.Resize(image_size),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+    ])
+    return pipeline
 
 
 def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
@@ -69,7 +83,10 @@ def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
     Returns:
         Dictionary mapping ``identity_id -> list[dataset_index]``.
     """
-    raise NotImplementedError
+    identity_index_map: dict[int, list[int]] = {}
+    for idx, label in enumerate(dataset.targets):
+        identity_index_map.setdefault(label, []).append(idx)
+    return identity_index_map
 
 
 class PKBatchSampler(Sampler[list[int]]):
@@ -111,12 +128,55 @@ class PKBatchSampler(Sampler[list[int]]):
         seed: int | None = None,
     ) -> None:
         """Init the PKBatchSampler."""
-        raise NotImplementedError
+        if p <= 1:
+            raise ValueError(f"p must be > 1, got {p}")
+        if k <= 1:
+            raise ValueError(f"k must be > 1, got {k}")
+        if batches_per_epoch is not None and batches_per_epoch <= 0:
+            raise ValueError(
+                f"batches_per_epoch must be > 0 when provided, got {batches_per_epoch}"
+            )
+        if len(identity_to_indices) < p:
+            raise ValueError(
+                f"Not enough identities available: required at least p={p}, "
+                f"got {len(identity_to_indices)}"
+            )
+        for identity, indices in identity_to_indices.items():
+            if not indices:
+                raise ValueError(
+                    "All identities must have at least one sample index, "
+                    f"got empty index list for identity {identity}"
+                )
+
+        super().__init__()                     
+        
+        self.identity_to_indices = identity_to_indices
+        self.identities = list(identity_to_indices.keys())
+        self.p = p
+        self.k = k
+        if batches_per_epoch is None:
+            self.batches_per_epoch = batches_per_epoch
+        else: 
+            self.batches_per_epoch = max(1, len(identity_to_indices) // p)
+        self.generator = random.Random(seed)
+
 
     def __len__(self) -> int:
         """Returns the total number of batches in one epoch."""
-        raise NotImplementedError
+        return self.batches_per_epoch
 
     def __iter__(self) -> Iterator[list[int]]:
         """Yields batches of dataset indices of length ``P * K``."""
-        raise NotImplementedError
+        for _ in range(self.batches_per_epoch):
+
+            sampled_identities = self.generator.sample(self.identities, self.p)
+            batch: list[int] = []
+            for identity in sampled_identities:
+                indices = self.identity_to_indices[identity]
+                if len(indices) >= self.k:
+                    sampled_indices = self.generator.sample(indices, self.k)
+                else:
+                    sampled_indices = self.generator.choices(indices, k=self.k)
+                batch.extend(sampled_indices)
+
+            yield batch

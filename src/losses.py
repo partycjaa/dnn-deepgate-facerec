@@ -63,7 +63,16 @@ class TripletMarginLoss(nn.Module):
         reduction: Literal["mean", "sum", "none"] = "mean",
     ) -> None:
         """Initializes the TripletMarginLoss."""
-        raise NotImplementedError
+        if margin <= 0:
+            raise ValueError(f"Margin must be positive, got {margin})")
+        if reduction not in self.VALID_REDUCTIONS:
+            raise ValueError(
+                f"Invalid reduction mode: '{reduction}', supported modes are: {', '.join(self.VALID_REDUCTIONS)}."
+                )
+        
+        super().__init__()
+        self.margin = margin
+        self.reduction = reduction  
 
     def forward(
         self,
@@ -95,4 +104,27 @@ class TripletMarginLoss(nn.Module):
               ``losses.sum()`` returns ``0.0`` while keeping the tensor connected to the
               PyTorch autograd graph so ``loss.backward()`` executes safely.
         """
-        raise NotImplementedError
+        if anchors.ndim != 2 or positives.ndim != 2 or negatives.ndim != 2:
+            raise ValueError(
+                f"Expected 2D tensors (batch_size, embedding_dim), but got shapes: "
+                f"anchors={tuple(anchors.shape)}, positives={tuple(positives.shape)}, negatives={tuple(negatives.shape)}"
+            )
+
+        if not (anchors.shape == positives.shape == negatives.shape):
+            raise ValueError(
+                f"Expected anchors, positives, and negatives to have the same shape, but got "
+                f"anchors={tuple(anchors.shape)}, positives={tuple(positives.shape)}, negatives={tuple(negatives.shape)}"
+            )
+
+        d_positive = ((anchors - positives) ** 2).sum(dim=-1)
+        d_negative = ((anchors - negatives) ** 2).sum(dim=-1)
+        losses = torch.clamp(d_positive - d_negative + self.margin, min=0)
+
+        if self.reduction == "sum":
+            return losses.sum()
+        elif self.reduction == "mean":
+            if anchors.shape[0] == 0:
+                return losses.sum()
+            return losses.mean()
+        else: 
+            return losses
