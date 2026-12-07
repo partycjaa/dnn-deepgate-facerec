@@ -13,21 +13,22 @@ from src.losses import TripletMarginLoss
 from src.metrics import generate_evaluation_pairs, evaluate_verification
 from src.mining import mine_semi_hard_triplets
 
+
 @dataclass
 class EpochStats:
     """Container for per-epoch training and validation metrics.
 
-        Attributes:
-            train_loss: Average triplet margin loss across processed training batches.
-            active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
-                the margin (``d(a, p) - d(a, n) + margin > 0``).
-            val_accuracy: Best 1:1 verification accuracy on validation pairs.
-            val_auc: ROC Area Under the Curve on validation pairs.
-            val_eer: Equal Error Rate on validation pairs (lower is better).
-            val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
-            epoch: 1-based epoch index.
-            is_best: ``True`` if this epoch achieved the best monitored validation score so far.
-        """
+    Attributes:
+        train_loss: Average triplet margin loss across processed training batches.
+        active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
+            the margin (``d(a, p) - d(a, n) + margin > 0``).
+        val_accuracy: Best 1:1 verification accuracy on validation pairs.
+        val_auc: ROC Area Under the Curve on validation pairs.
+        val_eer: Equal Error Rate on validation pairs (lower is better).
+        val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
+        epoch: 1-based epoch index.
+        is_best: ``True`` if this epoch achieved the best monitored validation score so far.
+    """
 
     train_loss: float
     active_triplets_ratio: float
@@ -40,13 +41,12 @@ class EpochStats:
 
 
 class MetricTrainer:
-
     def __init__(
         self,
         model: FaceEmbeddingNet,
         device: torch.device,
-        train_loader: DataLoader,
-        val_loader: DataLoader,
+        train_loader: DataLoader[tuple[torch.Tensor, torch.Tensor]],
+        val_loader: DataLoader[tuple[torch.Tensor, torch.Tensor]],
         margin: float = 0.2,
         mining_fallback: Literal["hardest", "none"] = "hardest",
         loss_reduction: Literal["mean", "sum"] = "mean",
@@ -71,7 +71,6 @@ class MetricTrainer:
         self.best_auc = 0.0
         self.checkpoint_path = checkpoint_path
 
-
     def train_epoch(self) -> tuple[float, float]:
         """Runs one training epoch and returns average loss and active triplet ratio."""
 
@@ -90,11 +89,11 @@ class MetricTrainer:
 
             embeddings = self.model(images)
             anchors, positives, negatives = mine_semi_hard_triplets(
-                embeddings, 
-                labels, 
-                margin=self.margin, 
+                embeddings,
+                labels,
+                margin=self.margin,
                 fallback=self.mining_fallback,
-                )
+            )
 
             loss = self.criterion(anchors, positives, negatives)
             loss.backward()
@@ -102,7 +101,6 @@ class MetricTrainer:
 
             batch_triplets = anchors.size(0)
             if batch_triplets > 0:
-
                 total_loss += loss.item()
                 n_batches += 1
 
@@ -120,7 +118,6 @@ class MetricTrainer:
             active_ratio = float("nan")
 
         return avg_loss, active_ratio
-    
 
     @torch.no_grad()
     def validate(self) -> tuple[float, float, float, float]:
@@ -147,7 +144,6 @@ class MetricTrainer:
         margin = metrics.mean_neg_dist - metrics.mean_pos_dist
 
         return metrics.best_accuracy, metrics.auc, metrics.eer, margin
-        
 
     def save_checkpoint(self, stats: EpochStats) -> None:
         """Saves model and optimizer state to a checkpoint file."""
@@ -157,17 +153,16 @@ class MetricTrainer:
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "val_auc": stats.val_auc,
-        } 
+        }
 
         torch.save(checkpoint, self.checkpoint_path)
-
 
     def fit(self, n_epochs: int = 10) -> list[EpochStats]:
         """Trains the model for a given number of epochs and returns training history."""
 
         history: list[EpochStats] = []
 
-        for epoch in range(1, n_epochs+1):
+        for epoch in range(1, n_epochs + 1):
             train_loss, active_ratio = self.train_epoch()
             val_acc, val_auc, val_eer, val_margin = self.validate()
 

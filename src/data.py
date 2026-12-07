@@ -40,13 +40,15 @@ def get_train_transforms(
           aligns input pixel distributions with pretrained ``resnet18`` and
           ``mobilenet_v3_small`` backbones.
     """
-    pipeline = transforms.Compose([
-        transforms.Resize(image_size),
-        transforms.RandomHorizontalFlip(),
-        transforms.ColorJitter(brightness=0.1, contrast=0.1),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-    ])
+    pipeline = transforms.Compose(
+        [
+            transforms.Resize(image_size),
+            transforms.RandomHorizontalFlip(),
+            transforms.ColorJitter(brightness=0.1, contrast=0.1),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        ]
+    )
     return pipeline
 
 
@@ -65,11 +67,13 @@ def get_eval_transforms(
         - **Determinism:** Random augmentations are omitted so gallery templates and probe
           queries map to reproducible points on the embedding hypersphere.
     """
-    pipeline = transforms.Compose([
-        transforms.Resize(image_size),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-    ])
+    pipeline = transforms.Compose(
+        [
+            transforms.Resize(image_size),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        ]
+    )
     return pipeline
 
 
@@ -148,18 +152,17 @@ class PKBatchSampler(Sampler[list[int]]):
                     f"got empty index list for identity {identity}"
                 )
 
-        super().__init__()                     
-        
+        super().__init__()
+
         self.identity_to_indices = identity_to_indices
         self.identities = list(identity_to_indices.keys())
         self.p = p
         self.k = k
         if batches_per_epoch is None:
             self.batches_per_epoch = max(1, len(identity_to_indices) // p)
-        else: 
+        else:
             self.batches_per_epoch = batches_per_epoch
         self.generator = random.Random(seed)
-
 
     def __len__(self) -> int:
         """Returns the total number of batches in one epoch."""
@@ -168,7 +171,6 @@ class PKBatchSampler(Sampler[list[int]]):
     def __iter__(self) -> Iterator[list[int]]:
         """Yields batches of dataset indices of length ``P * K``."""
         for _ in range(self.batches_per_epoch):
-
             sampled_identities = self.generator.sample(self.identities, self.p)
             batch: list[int] = []
             for identity in sampled_identities:

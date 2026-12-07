@@ -68,11 +68,11 @@ class TripletMarginLoss(nn.Module):
         if reduction not in self.VALID_REDUCTIONS:
             raise ValueError(
                 f"Invalid reduction mode: '{reduction}', supported modes are: {', '.join(self.VALID_REDUCTIONS)}."
-                )
-        
+            )
+
         super().__init__()
         self.margin = margin
-        self.reduction = reduction  
+        self.reduction = reduction
 
     def forward(
         self,
@@ -126,5 +126,5 @@ class TripletMarginLoss(nn.Module):
             if anchors.shape[0] == 0:
                 return losses.sum()
             return losses.mean()
-        else: 
+        else:
             return losses

@@ -22,7 +22,7 @@ def compute_pairwise_distances(embeddings: torch.Tensor, squared: bool = True) -
     if embeddings.ndim != 2:
         raise ValueError(
             f"Expected 'embeddings' to be a 2D tensor, but got {embeddings.ndim}D."
-            )
+        )
 
     distance = ((embeddings[:, None] - embeddings[None, :]) ** 2).sum(dim=-1)
 
@@ -55,9 +55,7 @@ def get_anchor_positive_and_negative_masks(
           would trivially pair with itself as an effortless positive.
     """
     if labels.ndim != 1:
-        raise ValueError(
-            f"Expected 'labels' to be a 1D tensor, but got {labels.ndim}D."
-            )
+        raise ValueError(f"Expected 'labels' to be a 1D tensor, but got {labels.ndim}D.")
 
     eye = torch.eye(labels.shape[0], dtype=torch.bool, device=labels.device)
     same_label = labels[:, None] == labels[None, :]
@@ -125,7 +123,7 @@ def mine_semi_hard_triplets(
             f"Shape mismatch: embeddings has {embeddings.shape[0]} samples, "
             f"but labels has {labels.shape[0]}."
         )
-    
+
     distances = compute_pairwise_distances(embeddings)
     pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
 
@@ -136,7 +134,6 @@ def mine_semi_hard_triplets(
     pos_pairs = torch.nonzero(pos_mask)
 
     for a_idx, p_idx in pos_pairs:
-
         d_ap = distances[a_idx, p_idx]
         n_idx_for_a = torch.nonzero(neg_mask[a_idx]).reshape(-1)
         if n_idx_for_a.numel() == 0:
@@ -146,7 +143,6 @@ def mine_semi_hard_triplets(
         semi_hard_mask = (d_ap < d_an) & (d_an < d_ap + margin)
 
         if semi_hard_mask.any():
-
             semi_hard_n_idx = n_idx_for_a[semi_hard_mask]
             semi_hard_d_an = d_an[semi_hard_mask]
             best_neg_idx = semi_hard_n_idx[torch.argmin(semi_hard_d_an)]
@@ -156,7 +152,6 @@ def mine_semi_hard_triplets(
             negative_indices.append(best_neg_idx.item())
 
         elif fallback == "hardest":
-
             best_neg_idx = n_idx_for_a[torch.argmin(d_an)]
 
             anchor_indices.append(a_idx.item())
@@ -170,4 +165,4 @@ def mine_semi_hard_triplets(
     positives = torch.tensor(positive_indices, dtype=torch.long, device=embeddings.device)
     negatives = torch.tensor(negative_indices, dtype=torch.long, device=embeddings.device)
 
-    return embeddings[anchors], embeddings[positives], embeddings[negatives]    
+    return embeddings[anchors], embeddings[positives], embeddings[negatives]

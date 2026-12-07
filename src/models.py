@@ -71,7 +71,7 @@ class FaceEmbeddingNet(nn.Module):
         else:
             raise ValueError(
                 f"Unsupported backbone: {backbone}, expected 'resnet18' or 'mobilenet_v3_small'"
-                )
+            )
 
         if freeze_backbone:
             for param in model.parameters():
@@ -79,7 +79,6 @@ class FaceEmbeddingNet(nn.Module):
 
         self.backbone = model
         self.projection_head = nn.Linear(in_features, embedding_dim)
-   
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Extracts and L2-normalizes face embeddings.
