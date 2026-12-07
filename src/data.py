@@ -155,9 +155,9 @@ class PKBatchSampler(Sampler[list[int]]):
         self.p = p
         self.k = k
         if batches_per_epoch is None:
-            self.batches_per_epoch = batches_per_epoch
-        else: 
             self.batches_per_epoch = max(1, len(identity_to_indices) // p)
+        else: 
+            self.batches_per_epoch = batches_per_epoch
         self.generator = random.Random(seed)
 
 
