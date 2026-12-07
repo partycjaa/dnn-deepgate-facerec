@@ -41,6 +41,7 @@ class EpochStats:
 
 
 class MetricTrainer:
+    """Manages metric training, validation, and checkpointing."""
     def __init__(
         self,
         model: FaceEmbeddingNet,
