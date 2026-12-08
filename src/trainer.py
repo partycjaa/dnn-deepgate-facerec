@@ -63,10 +63,18 @@ class MetricTrainer:
         self.margin = margin
         self.mining_strategy = mining_strategy
         self.criterion = TripletMarginLoss(margin=self.margin)
-        self.optimizer = torch.optim.Adam(
+        self.optimizer = torch.optim.AdamW(
             [
-                {"params": self.model.backbone.parameters(), "lr": lr_backbone},
-                {"params": self.model.projection_head.parameters(), "lr": lr_head},
+                {
+                    "params": self.model.backbone.parameters(),
+                    "lr": lr_backbone,
+                    "weight_decay": 1e-4,
+                },
+                {
+                    "params": self.model.projection_head.parameters(),
+                    "lr": lr_head,
+                    "weight_decay": 1e-4,
+                },
             ]
         )
         self.best_auc = 0.0
