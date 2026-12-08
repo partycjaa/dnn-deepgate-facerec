@@ -48,7 +48,7 @@ class SmartGate:
         self.model.eval()
         z_probe = self.model(probe.unsqueeze(0))
         distances = ((z_gallery - z_probe) ** 2).sum(dim=-1)
-        min_idx = torch.argmin(distances).item()
+        min_idx = int(torch.argmin(distances).item())
         min_distance = float(distances[min_idx].item())
         closest_id = identities[min_idx]
         granted = min_distance <= self.threshold
