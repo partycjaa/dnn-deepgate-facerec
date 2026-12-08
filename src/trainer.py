@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
-from collections.abc import Callable
 
 import torch
 from torch.utils.data import DataLoader
@@ -11,7 +10,7 @@ from torch.utils.data import DataLoader
 from src.models import FaceEmbeddingNet
 from src.losses import TripletMarginLoss
 from src.metrics import generate_evaluation_pairs, evaluate_verification
-from src.mining import mine_semi_hard_triplets
+from src.mining import mine_semi_hard_triplets, mine_batch_hard_triplets, mine_random_triplets
 
 
 @dataclass
@@ -42,6 +41,7 @@ class EpochStats:
 
 class MetricTrainer:
     """Manages metric training, validation, and checkpointing."""
+
     def __init__(
         self,
         model: FaceEmbeddingNet,
@@ -49,20 +49,20 @@ class MetricTrainer:
         train_loader: DataLoader[tuple[torch.Tensor, torch.Tensor]],
         val_loader: DataLoader[tuple[torch.Tensor, torch.Tensor]],
         margin: float = 0.2,
-        mining_fallback: Literal["hardest", "none"] = "hardest",
-        loss_reduction: Literal["mean", "sum"] = "mean",
+        mining_strategy: Literal["semi_hard", "batch_hard", "random"] = "semi_hard",
         lr_backbone: float = 1e-4,
         lr_head: float = 1e-3,
-        checkpoint_path: str | Path = "checkpoint.pt",
+        checkpoint_path: str | Path = "best_model.pt",
     ) -> None:
         """Initializes MetricTrainer."""
+
         self.device = device
         self.model = model.to(self.device)
         self.train_loader = train_loader
         self.val_loader = val_loader
         self.margin = margin
-        self.mining_fallback: Literal["hardest", "none"] = mining_fallback
-        self.criterion = TripletMarginLoss(margin=self.margin, reduction=loss_reduction)
+        self.mining_strategy = mining_strategy
+        self.criterion = TripletMarginLoss(margin=self.margin)
         self.optimizer = torch.optim.Adam(
             [
                 {"params": self.model.backbone.parameters(), "lr": lr_backbone},
@@ -89,18 +89,25 @@ class MetricTrainer:
             self.optimizer.zero_grad()
 
             embeddings = self.model(images)
-            anchors, positives, negatives = mine_semi_hard_triplets(
-                embeddings,
-                labels,
-                margin=self.margin,
-                fallback=self.mining_fallback,
-            )
+
+            if self.mining_strategy == "semi_hard":
+                anchors, positives, negatives = mine_semi_hard_triplets(
+                    embeddings,
+                    labels,
+                    margin=self.margin,
+                )
+            elif self.mining_strategy == "batch_hard":
+                anchors, positives, negatives = mine_batch_hard_triplets(embeddings, labels)
+            elif self.mining_strategy == "random":
+                anchors, positives, negatives = mine_random_triplets(embeddings, labels)
+            else:
+                raise ValueError(f"Unknown mining strategy: {self.mining_strategy}")
 
             loss = self.criterion(anchors, positives, negatives)
             loss.backward()
             self.optimizer.step()
 
-            batch_triplets = anchors.size(0)
+            batch_triplets = anchors.shape[0]
             if batch_triplets > 0:
                 total_loss += loss.item()
                 n_batches += 1
@@ -158,7 +165,7 @@ class MetricTrainer:
 
         torch.save(checkpoint, self.checkpoint_path)
 
-    def fit(self, n_epochs: int = 10) -> list[EpochStats]:
+    def fit(self, n_epochs: int = 10, verbose: bool = True) -> list[EpochStats]:
         """Trains the model for a given number of epochs and returns training history."""
 
         history: list[EpochStats] = []
@@ -183,6 +190,9 @@ class MetricTrainer:
             if is_best:
                 self.best_auc = val_auc
                 self.save_checkpoint(stats=stats)
+
+            if verbose:
+                print(f"Epoch: {epoch}/{n_epochs}, Loss: {train_loss}, Val AUC: {val_auc}")
 
             history.append(stats)
 

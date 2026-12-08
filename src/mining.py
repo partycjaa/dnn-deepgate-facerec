@@ -127,9 +127,9 @@ def mine_semi_hard_triplets(
     distances = compute_pairwise_distances(embeddings)
     pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
 
-    anchor_indices = []
-    positive_indices = []
-    negative_indices = []
+    anchor_indices: list[int] = []
+    positive_indices: list[int] = []
+    negative_indices: list[int] = []
 
     pos_pairs = torch.nonzero(pos_mask)
 
@@ -147,19 +147,108 @@ def mine_semi_hard_triplets(
             semi_hard_d_an = d_an[semi_hard_mask]
             best_neg_idx = semi_hard_n_idx[torch.argmin(semi_hard_d_an)]
 
-            anchor_indices.append(a_idx.item())
-            positive_indices.append(p_idx.item())
-            negative_indices.append(best_neg_idx.item())
+            anchor_indices.append(int(a_idx.item()))
+            positive_indices.append(int(p_idx.item()))
+            negative_indices.append(int(best_neg_idx.item()))
 
         elif fallback == "hardest":
             best_neg_idx = n_idx_for_a[torch.argmin(d_an)]
 
-            anchor_indices.append(a_idx.item())
-            positive_indices.append(p_idx.item())
-            negative_indices.append(best_neg_idx.item())
+            anchor_indices.append(int(a_idx.item()))
+            positive_indices.append(int(p_idx.item()))
+            negative_indices.append(int(best_neg_idx.item()))
 
         elif fallback == "none":
             continue
+
+    anchors = torch.tensor(anchor_indices, dtype=torch.long, device=embeddings.device)
+    positives = torch.tensor(positive_indices, dtype=torch.long, device=embeddings.device)
+    negatives = torch.tensor(negative_indices, dtype=torch.long, device=embeddings.device)
+
+    return embeddings[anchors], embeddings[positives], embeddings[negatives]
+
+
+def mine_batch_hard_triplets(
+    embeddings: torch.Tensor,
+    labels: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Mines online batch-hard triplets from a mini-batch."""
+
+    if embeddings.shape[0] != labels.shape[0]:
+        raise ValueError(
+            f"Shape mismatch: embeddings has {embeddings.shape[0]} samples, "
+            f"but labels has {labels.shape[0]}."
+        )
+
+    distances = compute_pairwise_distances(embeddings)
+    pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
+
+    anchor_indices: list[int] = []
+    positive_indices: list[int] = []
+    negative_indices: list[int] = []
+
+    for a_idx in range(embeddings.shape[0]):
+        pos_mask_for_a = pos_mask[a_idx]
+        neg_mask_for_a = neg_mask[a_idx]
+        pos_idx_for_a = torch.nonzero(pos_mask_for_a).reshape(-1)
+        neg_idx_for_a = torch.nonzero(neg_mask_for_a).reshape(-1)
+
+        if pos_idx_for_a.numel() == 0 or neg_idx_for_a.numel() == 0:
+            continue
+
+        distances_ap = distances[a_idx, pos_idx_for_a]
+        distances_an = distances[a_idx, neg_idx_for_a]
+
+        hardest_p_idx = pos_idx_for_a[torch.argmax(distances_ap)]
+        hardest_n_idx = neg_idx_for_a[torch.argmin(distances_an)]
+
+        anchor_indices.append(int(a_idx))
+        positive_indices.append(int(hardest_p_idx.item()))
+        negative_indices.append(int(hardest_n_idx.item()))
+
+    anchors = torch.tensor(anchor_indices, dtype=torch.long, device=embeddings.device)
+    positives = torch.tensor(positive_indices, dtype=torch.long, device=embeddings.device)
+    negatives = torch.tensor(negative_indices, dtype=torch.long, device=embeddings.device)
+
+    return embeddings[anchors], embeddings[positives], embeddings[negatives]
+
+
+def mine_random_triplets(
+    embeddings: torch.Tensor,
+    labels: torch.Tensor,
+    seed: int | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Mines online random triplets from a mini-batch."""
+
+    if embeddings.shape[0] != labels.shape[0]:
+        raise ValueError(
+            f"Shape mismatch: embeddings has {embeddings.shape[0]} samples, "
+            f"but labels has {labels.shape[0]}."
+        )
+
+    generator: torch.Generator | None = None
+    if seed is not None:
+        generator = torch.Generator()
+        generator.manual_seed(seed)
+
+    pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
+    pos_pairs = torch.nonzero(pos_mask)
+
+    anchor_indices: list[int] = []
+    positive_indices: list[int] = []
+    negative_indices: list[int] = []
+
+    for a_idx, p_idx in pos_pairs:
+        n_idx_for_a = torch.nonzero(neg_mask[a_idx]).reshape(-1)
+        if n_idx_for_a.numel() == 0:
+            continue
+
+        rand = torch.randint(low=0, high=n_idx_for_a.numel(), size=(1,), generator=generator)
+        rand_neg_idx = n_idx_for_a[rand]
+
+        anchor_indices.append(int(a_idx.item()))
+        positive_indices.append(int(p_idx.item()))
+        negative_indices.append(int(rand_neg_idx.item()))
 
     anchors = torch.tensor(anchor_indices, dtype=torch.long, device=embeddings.device)
     positives = torch.tensor(positive_indices, dtype=torch.long, device=embeddings.device)
