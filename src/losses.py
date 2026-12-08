@@ -67,7 +67,8 @@ class TripletMarginLoss(nn.Module):
             raise ValueError(f"Margin must be positive, got {margin})")
         if reduction not in self.VALID_REDUCTIONS:
             raise ValueError(
-                f"Invalid reduction mode: '{reduction}', supported modes are: {', '.join(self.VALID_REDUCTIONS)}."
+                f"Invalid reduction mode: '{reduction}', "
+                f"supported modes are: {', '.join(self.VALID_REDUCTIONS)}."
             )
 
         super().__init__()
@@ -107,13 +108,17 @@ class TripletMarginLoss(nn.Module):
         if anchors.ndim != 2 or positives.ndim != 2 or negatives.ndim != 2:
             raise ValueError(
                 f"Expected 2D tensors (batch_size, embedding_dim), but got shapes: "
-                f"anchors={tuple(anchors.shape)}, positives={tuple(positives.shape)}, negatives={tuple(negatives.shape)}"
+                f"anchors={tuple(anchors.shape)}, "
+                f"positives={tuple(positives.shape)}, "
+                f"negatives={tuple(negatives.shape)}"
             )
 
         if not (anchors.shape == positives.shape == negatives.shape):
             raise ValueError(
                 f"Expected anchors, positives, and negatives to have the same shape, but got "
-                f"anchors={tuple(anchors.shape)}, positives={tuple(positives.shape)}, negatives={tuple(negatives.shape)}"
+                f"anchors={tuple(anchors.shape)}, "
+                f"positives={tuple(positives.shape)}, "
+                f"negatives={tuple(negatives.shape)}"
             )
 
         d_positive = ((anchors - positives) ** 2).sum(dim=-1)

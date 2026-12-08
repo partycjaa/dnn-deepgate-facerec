@@ -53,18 +53,12 @@ class FaceEmbeddingNet(nn.Module):
         self.embedding_dim = embedding_dim
 
         if backbone == "resnet18":
-            if pretrained:
-                weights = models.ResNet18_Weights.DEFAULT
-            else:
-                weights = None
+            weights = models.ResNet18_Weights.DEFAULT if pretrained else None
             model = models.resnet18(weights=weights)
             in_features = model.fc.in_features
             model.fc = nn.Identity()
         elif backbone == "mobilenet_v3_small":
-            if pretrained:
-                weights = models.MobileNet_V3_Small_Weights.DEFAULT
-            else:
-                weights = None
+            weights = models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
             model = models.mobilenet_v3_small(weights=weights)
             in_features = model.classifier[-1].in_features
             model.classifier[-1] = nn.Identity()

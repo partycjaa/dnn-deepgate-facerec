@@ -7,10 +7,10 @@ from typing import Literal
 import torch
 from torch.utils.data import DataLoader
 
-from src.models import FaceEmbeddingNet
 from src.losses import TripletMarginLoss
-from src.metrics import generate_evaluation_pairs, evaluate_verification
-from src.mining import mine_semi_hard_triplets, mine_batch_hard_triplets, mine_random_triplets
+from src.metrics import evaluate_verification, generate_evaluation_pairs
+from src.mining import mine_batch_hard_triplets, mine_random_triplets, mine_semi_hard_triplets
+from src.models import FaceEmbeddingNet
 
 
 @dataclass

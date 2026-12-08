@@ -1,12 +1,11 @@
 """Dataset loaders, image transforms, and identity-aware PK batch sampling."""
 
+import random
 from collections.abc import Iterator, Sequence
 from typing import Protocol
 
 import torchvision.transforms as transforms
 from torch.utils.data import Sampler
-
-import random
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
