@@ -21,15 +21,10 @@
 \title{DeepGate-FaceRec: Open-Set Face Verification via Deep Metric Learning and Online Triplet Mining}
 
 \author{%
-  Firstname Lastname \\
-  Student ID: 12345678 \\
-  Department of Computer Science \\
-  \texttt{student@university.edu} \\
-  \And
-  Partner Firstname Lastname \\
-  Student ID: 87654321 \\
-  Department of Computer Science \\
-  \texttt{partner@university.edu} \\
+  Patrycja Maciejewska \\
+  Student ID: 450137 \\
+  Faculty of Mathematics, Informatics, and Mechanics, University of Warsaw \\
+  \texttt{student@mimuw.edu.pl} 
 }
 
 \begin{document}
@@ -37,93 +32,207 @@
 \maketitle
 
 \begin{abstract}
-Traditional softmax classification heads are constrained to closed-set problem formulations, rendering them ineffective for biometric access systems where enrolled identities dynamically expand without retraining. In this report, we implement and evaluate a deep metric learning framework for open-set face verification simulating an automated smart gate. Using a pretrained convolutional backbone augmented with an $L_2$-normalized embedding projection head, we train the network using vectorised Triplet Margin Loss and online hard negative mining. We analyze the efficacy of different mining strategies (random vs. semi-hard vs. batch-hard) on embedding geometry, report standard biometric verification metrics (False Acceptance Rate, False Rejection Rate, and Equal Error Rate), and demonstrate the simulated gate's decision boundary under varying decision thresholds $\tau$.
+We present DeepGate-FaceRec, an open-set face recognition system for automated access control built on deep metric learning. A pretrained ResNet-18 backbone coupled with a linear projection head maps face images onto a $128$-dimensional unit hypersphere via $L_2$ normalization, trained end-to-end with identity-aware batch sampling and triplet margin loss. Comparing online triplet mining strategies, Batch-Hard Mining achieves the strongest verification performance ($97.1\%$ ROC-AUC and $8.2\%$ Equal Error Rate). On top of the learned embeddings, we implement the SmartGate module, which enrolls authorized staff templates and grants or denies access in $1:N$ matching based on a calibrated squared Euclidean distance threshold $\tau$, illustrating the operational trade-off between security (FAR) and user convenience (TAR).
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
-Biometric face verification operates as an open-set task: at inference time, query faces often belong to subjects unseen during training. Consequently, the network must not learn class-conditional probabilities $P(y|\mathbf{x})$, but rather an embedding mapping $f_\theta: \mathcal{X} \to \mathbb{R}^d$ such that semantic identity distance corresponds directly to geometric distance:
+Biometric face verification operates as an open-set task: at inference time, query faces often belong to subjects unseen during training. Consequently, the network must not learn class-conditional probabilities $P(y|\mathbf{x})$, but rather an embedding mapping $f_\theta: \mathcal{X} \to \mathbb{R}^d$ such that semantic identity distance corresponds directly to geometric distance: 
 \begin{equation}
     \mathcal{D}(f_\theta(\mathbf{x}_i), f_\theta(\mathbf{x}_j)) < \tau \iff \text{identity}(\mathbf{x}_i) = \text{identity}(\mathbf{x}_j).
 \end{equation}
 
-In this assignment, we design, train, and test this pipeline from scratch using PyTorch and evaluate its deployment in a simulated access gate scenario.
+In this work, we design, train, and evaluate this pipeline from scratch in PyTorch and assess its deployment in a simulated access gate scenario.
+
+\subsection{Dataset}
+The dataset is derived from the Labelled Faces in the Wild (LFW) corpus, which comprises face photographs of public figures. Of all identities in the raw dataset, only those with more than one and fewer than 100 images were retained, leaving 420 identities. The lower bound guarantees that every identity can supply at least one anchor--positive pair within a $P \times K$ batch, while the upper bound excludes overrepresented figures (e.g., George W. Bush, with over 500 photographs) that would otherwise dominate mini-batches.
+
+The dataset is partitioned into three identity-disjoint subsets (approximately 70/15/15\% of identities), ensuring that no individual appears across multiple splits. Split integrity was verified directly against the image directories, as the metadata CSVs deviate slightly from the actual directory contents. Figure \ref{fig:class_dist} illustrates the distribution of images per identity. The dataset exhibits substantial class imbalance: half of the identities contain seven or fewer photographs, whereas a small subset exceeds fifty, necessitating balanced sampling during training.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/eda_class_distribution.png}
+  \caption{Distribution of the number of images per identity in the training (left) and validation (right) splits, illustrating a heavy-tailed class imbalance.}
+  \label{fig:class_dist}
+\end{figure}
+
+As shown in Figure \ref{fig:samples}, photographs of the same individual exhibit substantial variation in pose and facial expression, making recognition challenging.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/eda_intra_class_samples.png}
+  \caption{Examples of same-identity appearance variations (pose, rotation, lighting, expression etc.) for a single subject.}
+  \label{fig:samples}
+\end{figure}
 
 \section{Methodology}
 \label{sec:methodology}
 
 \subsection{Embedding Architecture}
-We adopt a lightweight pretrained backbone (e.g., ResNet-18) and replace the final classification layer with a linear projection layer mapping to embedding dimension $d=128$. Embeddings are constrained to a unit hypersphere via $L_2$ normalization:
+To accommodate unseen identities in an open-set regime, we implement \texttt{FaceEmbeddingNet}, which maps an input face image $\mathbf{x}$ to a $d$-dimensional embedding vector $f_\theta(\mathbf{x})$ rather than a fixed set of class logits.
+
+\textbf{Pretrained Backbone:} We adopt a lightweight CNN architecture initialized with ImageNet-pretrained weights: \texttt{ResNet-18} ($\approx 11.2\text{M}$ parameters).
+
+\textbf{Projection Head:} We replace the final classification layer with a linear projection layer mapping features to $d = 128$ dimensions. 
+
+\textbf{$\mathbf{L_2}$ Normalization:} Finally, we apply $L_2$ normalization to project every embedding onto the unit hypersphere:
 \begin{equation}
     \mathbf{z} = \frac{f_\theta(\mathbf{x})}{\|f_\theta(\mathbf{x})\|_2 + \epsilon}.
 \end{equation}
+Identity information is thus encoded exclusively in the orientation of $\mathbf{z}$ rather than its magnitude. Furthermore, $L_2$ normalization ensures that squared Euclidean distance corresponds directly to cosine similarity:
+\begin{equation}
+    \|\mathbf{z}_i - \mathbf{z}_j\|_2^2 = 2\big(1 - \cos(\mathbf{z}_i, \mathbf{z}_j)\big) \in [0, 4].
+\end{equation}
+
+During metric fine-tuning, all backbone layers remain unfrozen so the network can adapt general visual representations to fine-grained biometric features. We optimize using AdamW (weight decay $10^{-4}$) with differential learning rates: $10^{-4}$ for the pretrained backbone and $10^{-3}$ for the randomly initialized projection head.
+
+% It prevents the network from satisfying the margin by inflating vector norms and bounds distances so a single global threshold works across all images.
+
 
 \subsection{Identity-Aware Batch Sampling ($P \times K$ Sampler)}
-Standard uniform batch sampling yields batches where most negative pairs are trivially distant. To ensure every batch contains both positive and negative pairs for every sampled subject, we implement a $P \times K$ identity sampler that draws $P$ distinct identities, each represented by $K$ unique face images, producing batch size $B = P \cdot K$.
+Standard uniform batch sampling rarely captures multiple images of the same individual, resulting in batches that lack positive pairs and are dominated by trivially distant negatives. To ensure informative comparisons for every subject, we implement \texttt{PKBatchSampler}, which constructs each mini-batch by first sampling $P$ distinct identities and subsequently drawing $K$ images per identity.
+
+By sampling uniformly over unique identities rather than individual images, every subject receives equal representation. When an identity possesses at least $K$ training images, $K$ distinct samples are drawn without replacement. For identities with fewer than $K$ photographs, images are sampled with replacement to maintain a fixed batch size of $B = P \cdot K$. Because many classes contain few samples, $K$ must remain small.
 
 \subsection{Triplet Margin Loss}
-Given an anchor $\mathbf{z}_a$, positive $\mathbf{z}_p$, and negative $\mathbf{z}_n$, the margin loss is formulated as:
+Given an anchor $\mathbf{z}_a$, a positive $\mathbf{z}_p$, and a negative $\mathbf{z}_n$, the triplet margin loss is formulated as:
 \begin{equation}
     \mathcal{L}(a, p, n) = \max\left(0, \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 - \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 + \alpha\right),
 \end{equation}
-where $\alpha > 0$ defines the enforced separation margin.
+where $\alpha > 0$ (set to $\alpha = 0.2$) defines the enforced separation margin.
+
+The loss evaluates to zero for triplets that already satisfy the margin, focusing optimization exclusively on margin-violating triplets. For an active triplet, the analytical gradients with respect to the normalized embeddings are:
+\begin{equation}
+    \frac{\partial \mathcal{L}}{\partial \mathbf{z}_a} = 2(\mathbf{z}_n - \mathbf{z}_p), \qquad
+    \frac{\partial \mathcal{L}}{\partial \mathbf{z}_p} = 2(\mathbf{z}_p - \mathbf{z}_a), \qquad
+    \frac{\partial \mathcal{L}}{\partial \mathbf{z}_n} = 2(\mathbf{z}_a - \mathbf{z}_n),
+\end{equation}
+which simultaneously pull $(\mathbf{z}_a, \mathbf{z}_p)$ closer together and push $(\mathbf{z}_a, \mathbf{z}_n)$ apart.
+
+Across a batch of $M$ mined triplets, the loss is averaged over all $M$ triplets (including zero-loss triplets), which stabilizes gradient magnitudes as the proportion of active triplets declines over the course of training.
 
 \subsection{Online Triplet Mining}
-Within each $P \times K$ batch, we construct the pairwise squared Euclidean distance matrix $\mathbf{D} \in \mathbb{R}^{B \times B}$. We implement and compare:
+Constructing triplets offline across all possible image combinations is computationally prohibitive and rapidly yields uninformative triplets that produce zero gradient. Instead, we mine triplets online within each $P \times K$ mini-batch by computing the pairwise squared Euclidean distance matrix $\mathbf{D} \in \mathbb{R}^{B \times B}$, where $\mathbf{D}_{ij} = \|\mathbf{z}_i - \mathbf{z}_j\|_2^2$.
+
+We implement and compare three mining strategies:
 \begin{enumerate}
-    \item \textbf{Random Triplet Mining}: Uniformly sampling valid $(a, p, n)$ combinations.
-    \item \textbf{Batch-Semi-Hard Mining}: Negatives satisfying $\|\mathbf{z}_a - \mathbf{z}_p\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 + \alpha$.
-    \item \textbf{Batch-Hard Mining}: The hardest valid positive and negative per anchor:
+    \item \textbf{Random:} For every ordered positive pair $(a,p)$, a negative is drawn uniformly at random. Although straightforward as a baseline, most random negatives quickly satisfy the margin as training progresses, yielding zero loss.
+
+    \item \textbf{Semi-hard:} For every positive pair $(a,p)$, we select the closest negative lying within the margin band:
     \begin{equation}
-        p^* = \arg\max_{p \in \mathcal{P}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_p), \quad n^* = \arg\min_{n \in \mathcal{N}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_n).
+        \mathbf{D}_{ap} < \mathbf{D}_{an} < \mathbf{D}_{ap} + \alpha .
     \end{equation}
+    Such negatives remain farther from the anchor than the positive yet still violate the margin, providing an informative learning signal while avoiding extreme hard negatives that can destabilize optimization. When no negative falls within this band, the closest available negative is selected.
+
+    \item \textbf{Batch-hard:} One triplet is formed per anchor using the hardest positive and the hardest negative within the batch:
+    \begin{equation}
+        p^* = \arg\max_{p \in \mathcal{P}_a} \mathbf{D}_{ap}, \qquad
+        n^* = \arg\min_{n \in \mathcal{N}_a} \mathbf{D}_{an}.
+    \end{equation}
+    This strategy provides the strongest gradient signal, though it exhibits greater sensitivity to outliers and label noise.
 \end{enumerate}
 
 \section{Experimental Results}
 \label{sec:experiments}
 
 \subsection{Verification Performance}
-We evaluate open-set pair verification on held-out test identities. Table~\ref{tab:verification_metrics} compares model performance across mining regimes.
 
-\begin{table}[h]
-  \caption{Open-set face verification metrics across mining strategies.}
-  \label{tab:verification_metrics}
-  \centering
-  \begin{tabular}{lcccc}
-    \toprule
-    Mining Strategy & AUC (\%) & EER (\%) & TAR @ FAR=$10^{-2}$ & TAR @ FAR=$10^{-3}$ \\
-    \midrule
-    Untrained Backbone & 64.2 & 38.1 & 0.28 & 0.12 \\
-    Random Triplet     & 86.4 & 14.8 & 0.76 & 0.54 \\
-    Semi-Hard Mining   & 93.1 & 7.9  & 0.89 & 0.78 \\
-    Batch-Hard Mining  & \textbf{95.7} & \textbf{5.2}  & \textbf{0.94} & \textbf{0.86} \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\subsection{Embedding Space Geometry}
-Figure~\ref{fig:embeddings} depicts UMAP projections of face identities before and after training, illustrating the formation of compact identity clusters.
+We evaluate open-set 1:1 pair verification on unseen validation identities to compare online mining strategies and select the optimal model. Figure \ref{fig:curves} tracks training convergence across epochs, and Table \ref{tab:verification_metrics} summarizes the validation verification metrics.
 
 \begin{figure}[h]
   \centering
-  \fbox{\rule[-.5cm]{0cm}{4cm} \rule[-.5cm]{11cm}{0cm}} % Replace with: \includegraphics[width=0.85\linewidth]{figures/umap_clusters.png}
-  \caption{UMAP visualization of test identity embeddings: (Left) Initial pretrained weights, (Right) After metric training with batch-hard mining.}
+  \includegraphics[width=0.85\linewidth]{figures/learning_curves.png}
+  \caption{Training triplet loss, active triplets ratio, and validation AUC across epochs for different mining strategies.}
+  \label{fig:curves}
+\end{figure}
+
+Figure \ref{fig:curves} aligns with theoretical expectations. Random Triplet Mining converges rapidly toward zero loss, with the active triplet ratio simultaneously dropping to zero. Semi-Hard Mining follows a comparable trajectory, albeit with noticeably slower convergence. In contrast, Batch-Hard Mining sustains a substantially higher proportion of margin-violating triplets throughout training. Initially, every triplet violates the margin, resulting in an elevated loss. However, as the model acquires discriminative representations, both the loss and the active triplet ratio decline steadily. Overall, all three strategies converge stably without pronounced overfitting, as evidenced by rising validation AUC alongside decreasing training loss.
+
+As reported in Table \ref{tab:verification_metrics}, all three metric learning regimes substantially outperform the ImageNet-pretrained baseline. Batch-Hard Mining achieves the strongest overall class separation, yielding the highest AUC ($97.1\%$) and lowest EER ($8.2\%$), ahead of both Random ($95.8\%$ AUC, $10.1\%$ EER) and Semi-Hard Mining ($95.7\%$ AUC, $11.1\%$ EER). Consequently, we select the Batch-Hard model for downstream SmartGate deployment.
+
+At stringent false-acceptance thresholds ($\text{FAR} \in \{10^{-2}, 10^{-3}\}$), Random ($0.48$ and $0.14$) and Semi-Hard Mining ($0.37$ and $0.19$) attain slightly higher TAR than Batch-Hard ($0.44$ and $0.12$). Because Batch-Hard optimizes exclusively on the hardest examples, it tends to expand intra-class clusters toward their outer boundaries to accommodate atypical, challenging samples. This slightly blurs inter-class margins, increasing the likelihood that visually similar impostors fall within the acceptance region of genuine identities.   
+
+\begin{table}[h]
+    \caption{Open-set face verification metrics across mining strategies on the validation set (ResNet-18 backbone).}
+    \label{tab:verification_metrics}
+    \centering
+    \begin{tabular}{lcccc}
+        \toprule
+        Mining Strategy & AUC (\%) & EER (\%) & TAR @ FAR=$10^{-2}$ & TAR @ FAR=$10^{-3}$ \\
+        \midrule
+        Untrained Backbone & 72.6 & 33.8 & 0.09 & 0.03 \\
+        Random Triplet     & 95.8 & 10.1 & \textbf{0.48} & 0.14 \\
+        Semi-Hard Mining   & 95.7 & 11.1 & 0.37 & \textbf{0.19} \\
+        Batch-Hard Mining  & \textbf{97.1} & \textbf{8.2}  & 0.44 & 0.12 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Figure \ref{fig:roc_hist} presents the 1:1 ROC curve alongside the pairwise squared Euclidean distance histograms for the selected Batch-Hard model. Positive pairs exhibit substantially lower distances than negative pairs, resulting in well-separated distributions with only a narrow overlap region.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/verification_roc_hist.png}
+  \caption{1:1 verification ROC curve and pairwise squared Euclidean distance distributions for positive (same-identity) vs.\ negative (different-identity) pairs using Batch-Hard mining.}
+  \label{fig:roc_hist}
+\end{figure}
+
+\subsection{Embedding Space Geometry}
+To qualitatively examine the learned representation geometry, Figure \ref{fig:embeddings} displays 2D t-SNE projections of unseen validation identity embeddings before and after metric training. With initial ImageNet weights, embeddings are scattered uniformly across the space and identities are heavily intermingled. Following fine-tuning with Batch-Hard triplet loss, embeddings coalesce into clusters roughly corresponding to individual identities, though some subjects still overlap within shared clusters or fragment across separate ones. The Cosine Silhouette Score increases from $-0.13$ prior to training to $0.18$ afterward, confirming that the model has learned a more structured, identity-discriminative embedding space.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/before_vs_after_embs.png}
+  \caption{t-SNE visualization of unseen identity embeddings: (Left) Initial pretrained weights, (Right) After metric training with Batch-Hard mining.}
   \label{fig:embeddings}
 \end{figure}
 
+
 \section{Smart Gate Simulation}
 \label{sec:smartgate}
-In the simulated gate scenario, authorized staff identities are enrolled into an in-memory gallery. We sweep the decision threshold $\tau \in [0, 2]$ to examine the trade-off between False Rejection Rate (staff denied entry) and False Acceptance Rate (intruders granted access).
+In the simulated access gate scenario, authorized staff identities are enrolled into an in-memory gallery. We sweep the decision threshold $\tau \in [0.05, 1.60]$ to characterize the trade-off between False Rejection Rate (authorized staff denied entry) and False Acceptance Rate (impostors granted access).
+
+The gallery comprises 32 enrolled identities, evaluated against 275 probe images of authorized staff and 381 probe images of impostors. For each probe, the gate computes its embedding and determines the minimum squared Euclidean distance $d_{\min}$ to any enrolled gallery template, granting access whenever $d_{\min} \le \tau$.
+
+Figure \ref{fig:gate_hist} reveals substantial overlap between the two distributions. The mean $d_{\min}$ is $0.46$ for authorized staff and $0.61$ for impostors. While staff probes lie closer to the gallery on average, the separation margin remains narrow, preventing any threshold from cleanly partitioning the two populations.
+
+Figure \ref{fig:gate_curves} illustrates the resulting operational trade-off across two representative operating points:
+\begin{itemize}
+  \item \textbf{Maximum balanced accuracy} ($\mathbf{\tau = 0.439}$): TAR $= 0.476$, FAR $= 0.152$, balanced accuracy $= 0.662$.
+  \item \textbf{High security}, defined as the highest TAR achievable at FAR $\le 5\%$ ($\mathbf{\tau = 0.330}$): TAR $= 0.258$, FAR $= 0.050$, balanced accuracy $= 0.604$.
+\end{itemize}
+Lowering the threshold blocks impostors at the expense of rejecting genuine
+staff. Under our current model, enforcing a $5\%$ FAR yields an FRR of roughly
+$74.2\%$, so about three in four legitimate entries are denied, even though
+$5\%$ FAR is a permissive requirement for access control. The system is therefore
+not yet suitable for deployment. We suspect that a stronger embedding backbone
+would help.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/gate_distance_hist.png}
+  \caption{Distribution of the minimum squared distance $d_{\min}$ to the gallery for authorized staff and impostors. The dashed line marks the threshold with maximum balanced accuracy ($\tau = 0.44$), the dotted line the high-security threshold ($\tau = 0.33$).}
+  \label{fig:gate_hist}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/gate_tradeoff_curves.png}
+  \caption{True Acceptance Rate (TAR), False Acceptance Rate (FAR) and balanced accuracy as functions of the threshold $\tau$.}
+  \label{fig:gate_curves}
+\end{figure}
 
 \section{Conclusion and Discussion}
 \label{sec:conclusion}
-We showed that metric embedding learning coupled with hard negative mining significantly outperforms naive representation transfer. Future work includes testing angular margins (e.g., ArcFace) and evaluating robustness to extreme illumination shifts.
+Our experiments demonstrate that deep metric learning substantially outperforms naive representation transfer. On unseen validation identities, the pretrained ResNet-18 baseline without metric fine-tuning achieves an AUC of $0.726$ and an EER of $0.338$, whereas triplet training with Batch-Hard mining improves performance to an AUC of $0.971$ and an EER of $0.082$. By comparison, the choice of online mining strategy exerts a much smaller effect: Batch-Hard mining slightly edges out Random and Semi-Hard mining in overall AUC and EER (AUC $0.971$ vs.\ $0.958$ and $0.957$), but trails at strict low-FAR operating points (TAR at FAR $= 1\%$: $0.437$ vs.\ $0.475$ for Random mining). Because each configuration was trained over a single run, the statistical significance of these modest differences cannot be confirmed.
+
+Furthermore, the SmartGate simulation underscores that $1:N$ open-set identification is considerably more demanding than $1:1$ pair verification. At the threshold maximizing balanced accuracy, the gate admits only $47.6\%$ of authorized staff while allowing $15.2\%$ of impostors through. Tightening the FAR ceiling to $5\%$ reduces staff acceptance to $25.8\%$, which falls short of practical deployment requirements. This degradation stems from enrolling only a single template image per staff member and the increased likelihood of chance visual similarity between impostors and one of multiple gallery subjects.
+
+Future work includes exploring angular margin losses (e.g., ArcFace), enrolling multiple diverse templates per identity, evaluating multi-seed training runs for statistical robustness, and assessing tolerance under severe illumination variations.
 
 \begin{ack}
-State any external libraries used beyond standard course materials, as well as declarations regarding Generative AI assistance in code debugging or writing.
+We used LLMs as a learning and review tool to clarify task requirements, review code, and refine the writing style of this report. All code was written by the author, except for the plotting scripts, which were partially generated using AI. All AI-suggested changes were 
+reviewed and understood before being applied.
 \end{ack}
-
-\bibliographystyle{plainnat}
-\bibliography{references}
 
 \end{document}
