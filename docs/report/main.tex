@@ -168,7 +168,7 @@ At stringent false-acceptance thresholds ($\text{FAR} \in \{10^{-2}, 10^{-3}\}$)
     \end{tabular}
 \end{table}
 
-Figure \ref{fig:roc_hist} presents the 1:1 ROC curve alongside the pairwise squared Euclidean distance histograms for the selected Batch-Hard model. Positive pairs exhibit substantially lower distances than negative pairs, resulting in well-separated distributions with only a narrow overlap region.
+Figure~\ref{fig:roc_hist} presents the 1:1 ROC curve alongside the pairwise squared Euclidean distance histograms for the selected Batch-Hard model. Positive pairs exhibit substantially lower distances than negative pairs, resulting in well-separated distributions with only a narrow overlap region. Given the organization of our dataset splits, this evaluation was performed on the validation set. However, because the best model was selected based on validation performance, these results are slightly optimistic. Further evaluation on the additional test set would be required to obtain a fully unbiased estimate of generalization.
 
 \begin{figure}[h]
   \centering
@@ -190,7 +190,7 @@ To qualitatively examine the learned representation geometry, Figure \ref{fig:em
 
 \section{Smart Gate Simulation}
 \label{sec:smartgate}
-In the simulated access gate scenario, authorized staff identities are enrolled into an in-memory gallery. We sweep the decision threshold $\tau \in [0.05, 1.60]$ to characterize the trade-off between False Rejection Rate (authorized staff denied entry) and False Acceptance Rate (impostors granted access).
+In the simulated access gate scenario, authorized staff identities are enrolled into an in-memory gallery. Given the organization of our dataset splits, where the predefined gallery and probe partitions (authorized staff vs.\ impostors) reside in the test split, we conduct the threshold sweep $\tau \in [0.05, 1.60]$ on the test set to characterize the operational trade-off between False Rejection Rate (authorized staff denied entry) and False Acceptance Rate (impostors granted access). In a production deployment, $\tau$ would be calibrated on a separate validation partition to prevent optimistic threshold selection.
 
 The gallery comprises 32 enrolled identities, evaluated against 275 probe images of authorized staff and 381 probe images of impostors. For each probe, the gate computes its embedding and determines the minimum squared Euclidean distance $d_{\min}$ to any enrolled gallery template, granting access whenever $d_{\min} \le \tau$.
 
@@ -201,12 +201,7 @@ Figure \ref{fig:gate_curves} illustrates the resulting operational trade-off acr
   \item \textbf{Maximum balanced accuracy} ($\mathbf{\tau = 0.439}$): TAR $= 0.476$, FAR $= 0.152$, balanced accuracy $= 0.662$.
   \item \textbf{High security}, defined as the highest TAR achievable at FAR $\le 5\%$ ($\mathbf{\tau = 0.330}$): TAR $= 0.258$, FAR $= 0.050$, balanced accuracy $= 0.604$.
 \end{itemize}
-Lowering the threshold blocks impostors at the expense of rejecting genuine
-staff. Under our current model, enforcing a $5\%$ FAR yields an FRR of roughly
-$74.2\%$, so about three in four legitimate entries are denied, even though
-$5\%$ FAR is a permissive requirement for access control. The system is therefore
-not yet suitable for deployment. We suspect that a stronger embedding backbone
-would help.
+Lowering the threshold blocks impostors at the expense of rejecting genuine staff. Under our current model, enforcing a $5\%$ FAR yields an FRR of roughly $74.2\%$, so about three in four legitimate entries are denied, even though $5\%$ FAR is a permissive requirement for access control. The system is therefore not yet suitable for deployment. We suspect that a stronger embedding backbone would help.
 
 \begin{figure}[h]
   \centering
