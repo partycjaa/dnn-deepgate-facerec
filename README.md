@@ -8,7 +8,7 @@
 [![mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An end-to-end face recognition pipeline that works on people the model has never seen in training. A pretrained ResNet-18 is fine-tuned with triplet loss so that every face becomes a 128-dimensional vector, and the distance between two vectors tells whether the photos show the same person. On top of this I built SmartGate, a simulated access gate that lets someone in only if their face is close enough to an enrolled staff member. Full write-up: [report](docs/report.pdf).
+An end-to-end face recognition pipeline that works on people the model has never seen in training. A pretrained ResNet-18 is fine-tuned with triplet loss so that every face becomes a 128-dimensional vector, and the distance between two vectors tells whether the photos show the same person. On top of this I built SmartGate, a simulated access gate that lets someone in only if their face is close enough to an enrolled staff member. Full write-up: [report](docs/report/report.pdf).
 
 *Course project, Deep Neural Networks, MSc Machine Learning, University of Warsaw.*
 
